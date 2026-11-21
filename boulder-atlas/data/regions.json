@@ -233,6 +233,94 @@
     41.83088,
     -74.08956
    ]
+  },
+  {
+   "id": "squamish",
+   "name": "Squamish",
+   "place": "British Columbia, Canada",
+   "file": "regions/squamish.json",
+   "bytes": 776929,
+   "generated": "2026-11-21",
+   "areas": [
+    {
+     "id": "grand-wall-boulders",
+     "name": "Grand Wall Boulders",
+     "problems": 361
+    },
+    {
+     "id": "north-wall-boulders",
+     "name": "North Wall Boulders",
+     "problems": 190
+    },
+    {
+     "id": "apron-boulders",
+     "name": "Apron Boulders",
+     "problems": 80
+    },
+    {
+     "id": "murrin-park",
+     "name": "Murrin Park",
+     "problems": 46
+    },
+    {
+     "id": "paradise-valley-boulders",
+     "name": "Paradise Valley Boulders",
+     "problems": 36
+    },
+    {
+     "id": "shannon-falls",
+     "name": "Shannon Falls",
+     "problems": 33
+    },
+    {
+     "id": "the-smoke-bluffs",
+     "name": "The Smoke Bluffs",
+     "problems": 29
+    },
+    {
+     "id": "powerline-boulders",
+     "name": "Powerline Boulders",
+     "problems": 24
+    },
+    {
+     "id": "coho-park",
+     "name": "Coho Park",
+     "problems": 9
+    },
+    {
+     "id": "gonzales-creek",
+     "name": "Gonzales Creek",
+     "problems": 9
+    },
+    {
+     "id": "mamquam-fsr",
+     "name": "Mamquam FSR",
+     "problems": 3
+    },
+    {
+     "id": "the-valley-of-shaddai",
+     "name": "The Valley of Shaddai",
+     "problems": 2
+    },
+    {
+     "id": "garibaldi-highlands",
+     "name": "Garibaldi Highlands",
+     "problems": 1
+    },
+    {
+     "id": "the-malamute",
+     "name": "The Malamute",
+     "problems": 1
+    }
+   ],
+   "boulders": 89,
+   "problems": 824,
+   "bbox": [
+    49.6383,
+    -123.2109,
+    49.82971,
+    -123.09032
+   ]
   }
  ]
 }

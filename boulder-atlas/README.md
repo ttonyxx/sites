@@ -12,6 +12,8 @@ Regions so far (tap the region name under the title to switch):
   Sandstone Quarry, Willow Spring, Ice Box, Pine Creek, Oak Creek, First Creek, Black Velvet,
   Windy Canyon and more).
 - **The Gunks, NY**: 299 problems across the Trapps, Near Trapps, Peterskill and White Dot.
+- **Squamish, BC**: 824 problems across 14 areas (the Chief's Grand Wall, North Wall and Apron
+  boulders, Murrin Park, Paradise Valley, Shannon Falls, the Smoke Bluffs, Powerline and more).
 
 Saved climbs and lists can hold climbs from any region; a link to a climb or list in another
 region opens that region (`data/ids.json` says which region each climb is in).
@@ -75,6 +77,7 @@ Other regions use the same steps with their own root area and naming options:
 | --- | --- | --- |
 | `redrock` "Red Rock", Nevada, USA | `area/114274150/red-rock-boulders` (Mountain Project keeps Red Rock's bouldering apart from its routes) | `--split "Calico Basin Boulders" --strip '\s+(Boulders\|Bouldering\|Area)$' --rename "Kraft=Kraft Boulders"` |
 | `gunks` "The Gunks", New York, USA | `area/105798167/the-gunks` | `--strip '\s+(Boulders\|Bouldering\|Area)$' --rename "The Trapps=Trapps" --rename "The Near Trapps=Near Trapps"` |
+| `squamish` "Squamish", British Columbia, Canada | `area/105798170/squamish` | `--split "Stawamus Chief"` |
 
 `--split` makes a top-level area's sub-areas the atlas areas, `--strip` trims area names and
 `--rename` merges or renames areas.
