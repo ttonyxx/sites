@@ -547,7 +547,8 @@
       const c = map.getCenter();
       store.set("view", { lat: c.lat, lon: c.lng, z: map.getZoom(), region: REG.id });
     });
-    if (store.get("sat", false)) toggleSat(true);
+    // Satellite is the default view (it needs signal, so with none the trail map shows instead).
+    if (store.get("satView", true) && navigator.onLine) toggleSat(true);
     // Start where the climber left off, else show the whole region. Wait until the map has a real
     // size (a tab opened in the background can start at 0×0, which would produce a bogus zoom).
     const initialView = () => {
@@ -714,7 +715,7 @@
     mapEl.classList.toggle("sat", on);
     mapEl.classList.toggle("simple", !on);
     $("#btn-layer").classList.toggle("on", on);
-    store.set("sat", on);
+    store.set("satView", on);
     pathLayers.forEach(({ line, kind, i }) => {
       const st = (on && PATH_SAT[kind]) || PATH[kind] || PATH.trail;
       if (st[i]) line.setStyle(st[i]);
