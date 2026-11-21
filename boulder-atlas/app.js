@@ -1217,9 +1217,7 @@
       ? `<p class="ok">${ICON.done} Installed on this device.</p>`
       : installPrompt
         ? `<button class="pill solid" data-act="install">${ICON.dl}<span>Install app</span></button><p class="muted">Installs like an app: opens full screen and keeps your offline data.</p>`
-        : isIOS()
-          ? `<p><b>On iPhone:</b> tap <b>Share</b> <svg class="inl" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M5 12v8h14v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> then <b>Add to Home Screen</b>. Home Screen apps keep their offline data; Safari can clear it for sites you haven’t opened in a while.</p>`
-          : `<p class="muted">In your browser menu, choose <b>Install</b> or <b>Add to Home Screen</b> to use it like an app.</p>`;
+        : `<button class="pill solid" data-act="install-guide">${GI.add}<span>Add to Home Screen</span></button><p class="muted">Step-by-step for this browser. Home Screen apps keep their offline data${isIOS() ? "; Safari can clear it for sites you haven’t opened in a while" : ""}.</p>`;
     el.innerHTML = `
       <div class="ostat ${regionSaved ? "ok" : ""}">${regionSaved ? ICON.done : ICON.dl}<div><b>${esc(REG.name)} ${regionSaved ? "is saved on this device" : "isn’t saved yet"}</b><span>${REG.problems.length.toLocaleString()} problems on ${REG.boulders.length.toLocaleString()} boulders across ${REG.areas.length} areas${usage ? ` · ${usage}` : ""}</span></div></div>
       ${regionSaved ? "" : `<button class="pill solid" data-act="save-region">${ICON.dl}<span>Save ${esc(REG.name)} for offline</span></button>`}
@@ -1232,6 +1230,104 @@
       <h4>Use it like an app</h4>
       ${install}
       <p class="muted">Open this page once with signal (Wi-Fi or cell). After that it opens and works at the boulders with no connection.</p>`;
+  }
+  // ------------------------------------------------------------------ add to home screen
+  const GI = {
+    share: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3m-4 4 4-4 4 4M6 10H5v11h14V10h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    more: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>`,
+    kebab: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>`,
+    burger: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+    add: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+    install: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v6m-3-3 3 3 3-3M8 21h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    open: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  };
+  // What to tap in this browser: { title, steps: [[icon, html]], arrow: "bottom-right" | "bottom" | "top-right" | null }
+  function installHow() {
+    const ua = navigator.userAgent;
+    const ios = isIOS(), android = /Android/i.test(ua);
+    const ver = +(ua.match(/Version\/(\d+)/)?.[1] || 0);
+    const iosMajor = +(ua.match(/OS (\d+)_/)?.[1] || 0);
+    if (/FBAN|FBAV|Instagram|Snapchat|TikTok|LinkedInApp|Line\/|GSA\/|Messenger/i.test(ua)) {
+      const b = ios ? "Safari" : "Chrome";
+      return { title: `Open in ${b} first`, arrow: ios ? "bottom-right" : "top-right", steps: [
+        [GI.more, `Tap the <b>menu</b> in this app’s browser`],
+        [GI.open, `Choose <b>Open in ${b}</b> (or <b>Open in browser</b>)`],
+        [GI.add, `Then tap the Add to Home Screen button again from there`]] };
+    }
+    if (ios) {
+      if (/CriOS/.test(ua)) return { title: "Add to your Home Screen", arrow: "top-right", steps: [
+        [GI.share, `Tap <b>Share</b> at the right end of the address bar`],
+        [GI.add, `Scroll down and tap <b>Add to Home Screen</b>`],
+        [GI.check, `Tap <b>Add</b>`]] };
+      if (/FxiOS/.test(ua)) return { title: "Add to your Home Screen", arrow: "bottom-right", steps: [
+        [GI.burger, `Tap the <b>menu</b> at the bottom right`],
+        [GI.share, `Tap <b>Share</b>`],
+        [GI.add, `Tap <b>Add to Home Screen</b>, then <b>Add</b>`]] };
+      if (/EdgiOS/.test(ua)) return { title: "Add to your Home Screen", arrow: "bottom", steps: [
+        [GI.more, `Tap the <b>•••</b> menu at the bottom`],
+        [GI.share, `Tap <b>Share</b>`],
+        [GI.add, `Tap <b>Add to Home Screen</b>, then <b>Add</b>`]] };
+      if (ver >= 26 || iosMajor >= 26) return { title: "Add to your Home Screen", arrow: "bottom-right", steps: [
+        [GI.more, `Tap <b>•••</b> at the bottom right, next to the address`],
+        [GI.share, `Tap <b>Share</b>`],
+        [GI.add, `Scroll down and tap <b>Add to Home Screen</b>`],
+        [GI.check, `Leave <b>Open as Web App</b> on and tap <b>Add</b>`]] };
+      return { title: "Add to your Home Screen", arrow: "bottom", steps: [
+        [GI.share, `Tap <b>Share</b> in the bar at the bottom`],
+        [GI.add, `Scroll down and tap <b>Add to Home Screen</b>`],
+        [GI.check, `Tap <b>Add</b>`]] };
+    }
+    if (android) {
+      if (/SamsungBrowser/.test(ua)) return { title: "Add to your Home screen", arrow: "bottom-right", steps: [
+        [GI.burger, `Tap the <b>menu</b> at the bottom right`],
+        [GI.add, `Tap <b>Add page to</b>, then <b>Home screen</b>`],
+        [GI.check, `Tap <b>Add</b>`]] };
+      if (/Firefox/.test(ua)) return { title: "Add to your Home screen", arrow: "top-right", steps: [
+        [GI.kebab, `Tap <b>⋮</b> (top or bottom right)`],
+        [GI.add, `Tap <b>Add to Home screen</b> (or <b>Install</b>)`],
+        [GI.check, `Tap <b>Add</b>`]] };
+      return { title: "Add to your Home screen", arrow: "top-right", steps: [
+        [GI.kebab, `Tap <b>⋮</b> at the top right`],
+        [GI.add, `Tap <b>Add to Home screen</b> (or <b>Install app</b>)`],
+        [GI.check, `Tap <b>Install</b> or <b>Add</b>`]] };
+    }
+    if (/Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua)) return { title: "Add to your Dock", arrow: null, steps: [
+      [GI.share, `In the menu bar, choose <b>File</b>, then <b>Add to Dock</b>`],
+      [GI.check, `Click <b>Add</b>. It opens like an app.`]] };
+    if (/Chrome|Edg\//.test(ua)) return { title: "Install the app", arrow: "top-right", steps: [
+      [GI.install, `Click the <b>install</b> icon at the right end of the address bar`],
+      [GI.kebab, `Or open the <b>⋮</b> / <b>•••</b> menu and choose <b>Install Boulder Atlas</b>`],
+      [GI.check, `Click <b>Install</b>`]] };
+    return { title: "Use it like an app", arrow: null, steps: [
+      [GI.add, `This browser can’t install sites. On your phone, open this page in Safari (iPhone) or Chrome (Android) and add it to your Home Screen.`]] };
+  }
+  async function openInstallGuide() {
+    $("#installnudge").hidden = true;
+    if (installPrompt) {
+      installPrompt.prompt();
+      const choice = await installPrompt.userChoice.catch(() => null);
+      installPrompt = null;
+      if (choice?.outcome === "accepted") toast("Installed. Open Boulder Atlas from your home screen.");
+      return;
+    }
+    const how = installHow();
+    const g = $("#installguide");
+    g.querySelector(".igcard").innerHTML = `
+      <div class="ighead"><span class="igapp"><img src="icons/icon-192.png" alt=""></span><div><b>${esc(how.title)}</b><span>Opens full screen like an app and works at the boulders with no signal.</span></div><button class="x" data-act="ig-close" aria-label="Close">×</button></div>
+      <ol class="igsteps">${how.steps.map(([icon, html], i) => `<li style="--d:${i * 90}ms"><span class="ignum">${i + 1}</span><span class="igicon">${icon}</span><span class="igtext">${html}</span></li>`).join("")}</ol>
+      <button class="pill solid igdone" data-act="ig-close">Got it</button>`;
+    g.dataset.arrow = how.arrow || "none";
+    g.hidden = false;
+    store.set("installDismissed", Date.now());
+  }
+  // The offer: on a phone or tablet, not installed, after a little use, at most every two weeks.
+  function maybeOfferInstall() {
+    if (standalone() || !(isIOS() || /Android/i.test(navigator.userAgent))) return;
+    if (Date.now() - store.get("installDismissed", 0) < 14 * 864e5) return;
+    if (store.get("visits", 0) < 2 && performance.now() < 40000) { setTimeout(maybeOfferInstall, 40000 - performance.now()); return; }
+    if (state.sel || !$("#offline").hidden || !$("#picker").hidden) { setTimeout(maybeOfferInstall, 15000); return; }
+    $("#installnudge").hidden = false;
   }
   function openOffline() {
     $("#offline").hidden = false;
@@ -1863,6 +1959,13 @@
     $("#btn-offline").addEventListener("click", openOffline);
     $("#btn-account").addEventListener("click", () => accountMenu());
     $("#btn-region").addEventListener("click", () => regionMenu());
+    $("#installnudge").addEventListener("click", (e) => {
+      if (e.target.closest("[data-act=ig-later]")) { $("#installnudge").hidden = true; store.set("installDismissed", Date.now()); return; }
+      openInstallGuide();
+    });
+    $("#installguide").addEventListener("click", (e) => {
+      if (e.target.id === "installguide" || e.target.closest("[data-act=ig-close]")) $("#installguide").hidden = true;
+    });
     $("#regionmenu").addEventListener("click", (e) => {
       const b = e.target.closest("[data-region]");
       if (b) switchRegion(b.dataset.region);
@@ -1882,6 +1985,7 @@
       const a = e.target.closest("[data-act]")?.dataset.act;
       if (e.target.id === "offline" || a === "close") { $("#offline").hidden = true; return; }
       if (a === "install" && installPrompt) { installPrompt.prompt(); installPrompt = null; setTimeout(renderOffline, 1500); }
+      if (a === "install-guide") { $("#offline").hidden = true; openInstallGuide(); }
       if (a === "save-region") { await cacheRegion(); persistStorage(); renderOffline(); }
       if (a === "save-region-file") {
         const btn = e.target.closest("[data-act]");
@@ -1894,7 +1998,8 @@
     addEventListener("hashchange", route_);
     addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        if (!$("#regionmenu").hidden) $("#regionmenu").hidden = true;
+        if (!$("#installguide").hidden) $("#installguide").hidden = true;
+        else if (!$("#regionmenu").hidden) $("#regionmenu").hidden = true;
         else if (!$("#picker").hidden) $("#picker").hidden = true;
         else if (!$("#offline").hidden) $("#offline").hidden = true;
         else if (state.sel) back();
@@ -1989,6 +2094,8 @@
     route_();
     onNet();
     startLocate(false);
+    store.set("visits", store.get("visits", 0) + 1);
+    setTimeout(maybeOfferInstall, 6000);
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
       navigator.serviceWorker.register("sw.js").then(() => cacheRegion()).catch(() => {});
       // The app opens from the saved copy; if the background check finds a newer version right after
