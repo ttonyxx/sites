@@ -27,6 +27,7 @@ ap.add_argument("--cache", required=True)
 ap.add_argument("--csv", required=True)
 ap.add_argument("--osm", required=True)
 ap.add_argument("--root", required=True)
+ap.add_argument("--extra-root", action="append", default=[], help="another MP area to include, as if it were a top-level area of --root")
 ap.add_argument("--id", required=True)
 ap.add_argument("--name", required=True)
 ap.add_argument("--place", required=True)
@@ -267,6 +268,8 @@ def walk(url, trail):
 
 
 walk(args.root, [])
+for extra in args.extra_root:  # e.g. Sea to Sky areas that sit next to Squamish on Mountain Project
+    walk(extra, [args.name])
 by_b = {b["id"]: b for b in boulders}
 
 # Route-level GPS only matters when it differs (a little) from the boulder's.

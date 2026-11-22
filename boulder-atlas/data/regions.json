@@ -239,8 +239,8 @@
    "name": "Squamish",
    "place": "British Columbia, Canada",
    "file": "regions/squamish.json",
-   "bytes": 776929,
-   "generated": "2026-11-21",
+   "bytes": 1010777,
+   "generated": "2026-11-22",
    "areas": [
     {
      "id": "grand-wall-boulders",
@@ -283,6 +283,16 @@
      "problems": 24
     },
     {
+     "id": "cheakamus-canyon",
+     "name": "Cheakamus Canyon",
+     "problems": 22
+    },
+    {
+     "id": "porteau-cove",
+     "name": "Porteau Cove",
+     "problems": 12
+    },
+    {
      "id": "coho-park",
      "name": "Coho Park",
      "problems": 9
@@ -293,8 +303,23 @@
      "problems": 9
     },
     {
+     "id": "cat-lake",
+     "name": "Cat Lake",
+     "problems": 7
+    },
+    {
+     "id": "tantalus-range",
+     "name": "Tantalus Range",
+     "problems": 5
+    },
+    {
      "id": "mamquam-fsr",
      "name": "Mamquam FSR",
+     "problems": 3
+    },
+    {
+     "id": "the-creekside-boulder",
+     "name": "The Creekside Boulder",
      "problems": 3
     },
     {
@@ -311,15 +336,20 @@
      "id": "the-malamute",
      "name": "The Malamute",
      "problems": 1
+    },
+    {
+     "id": "majestic",
+     "name": "Majestic",
+     "problems": 1
     }
    ],
-   "boulders": 89,
-   "problems": 824,
+   "boulders": 105,
+   "problems": 874,
    "bbox": [
-    49.6383,
-    -123.2109,
-    49.82971,
-    -123.09032
+    49.54721,
+    -123.25267,
+    50.0956,
+    -122.98807
    ]
   }
  ]
