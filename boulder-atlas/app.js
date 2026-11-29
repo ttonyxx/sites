@@ -144,13 +144,32 @@
   // Lists. "Saved" (the `saved` map above) is the default list; these are your own.
   // id -> { name, items: {problemId: addedAt}, updated }
   const LIST_SAVED = "saved";
+  const LIST_TICKS = "ticks"; // built in: {problemId: day you sent it (local noon, ms)}
   const lists = new Map(Object.entries(store.get("lists", {})).filter(([, v]) => v && v.name));
   const persistLists = () => store.set("lists", Object.fromEntries(lists));
-  const listName = (id) => (id === LIST_SAVED ? "Saved" : lists.get(id)?.name ?? "List");
-  function listPids(id) {
-    const ids = id === LIST_SAVED ? [...saved.keys()] : Object.keys(lists.get(id)?.items || {}).map(Number);
-    return ids.filter((p) => P[p]);
+  const userListIds = () => [...lists.keys()].filter((id) => id !== LIST_TICKS);
+  const listName = (id) => (id === LIST_SAVED ? "Saved" : id === LIST_TICKS ? "Ticks" : lists.get(id)?.name ?? "List");
+  // Ticks: the day each climb was sent.
+  const tickedOn = (pid) => lists.get(LIST_TICKS)?.items?.[pid] || null;
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const isoDay = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+  const dayMs = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+  const todayMs = () => dayMs(isoDay(Date.now()));
+  const fmtDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(new Date(ms).getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+  function setTick(pid, ms) {
+    let l = lists.get(LIST_TICKS);
+    if (!l) { l = { name: "Ticks", items: {}, updated: 0 }; lists.set(LIST_TICKS, l); }
+    if (ms) l.items[pid] = ms;
+    else delete l.items[pid];
+    l.updated = Date.now();
+    persistLists();
+    emitList(LIST_TICKS);
+    refreshSavedUI();
+    refreshMarks(pid);
   }
+  // A list can hold climbs from any region; listPids is the part in the region on screen.
+  const allListPids = (id) => (id === LIST_SAVED ? [...saved.keys()] : Object.keys(lists.get(id)?.items || {}).map(Number));
+  const listPids = (id) => allListPids(id).filter((p) => P[p]);
   const inList = (id, pid) => (id === LIST_SAVED ? saved.has(pid) : !!lists.get(id)?.items?.[pid]);
   const emitList = (id) => bus.dispatchEvent(new CustomEvent("lists", { detail: { id, data: lists.get(id) || null } }));
   function createList(name, pids = []) {
@@ -192,10 +211,12 @@
     refreshMarks();
   }
   // Marks shown next to a climb's name: in Saved (gold), in your lists (blue), downloaded (green).
-  const listsWith = (pid) => [...lists.keys()].filter((id) => lists.get(id).items?.[pid]);
+  const listsWith = (pid) => userListIds().filter((id) => lists.get(id).items?.[pid]);
   function marksHTML(pid) {
     const ls = listsWith(pid);
     let h = "";
+    const t = tickedOn(pid);
+    if (t) h += `<span class="mark ticked" title="Sent ${esc(fmtDay(t))}">${ICON.done}</span>`;
     if (saved.has(pid)) h += `<span class="mark saved" title="In Saved">${ICON.saved}</span>`;
     if (ls.length) h += `<span class="mark inlist" title="In ${esc(ls.map(listName).join(", "))}">${ICON.list}${ls.length > 1 ? `<b>${ls.length}</b>` : ""}</span>`;
     if (downloaded.has(pid)) h += `<span class="mark dl" title="Downloaded">${ICON.done}</span>`;
@@ -232,25 +253,51 @@
   }
   function replaceSaved(map) {
     saved.clear();
-    for (const [k, v] of Object.entries(map || {})) if (P[+k]) saved.set(+k, v);
+    for (const [k, v] of Object.entries(map || {})) saved.set(+k, v); // every region's, not just this one
     store.set("saved", Object.fromEntries(saved));
     refreshSavedUI();
     refreshMarks();
   }
   function refreshSavedUI() {
-    $("#n-lists").textContent = lists.size + 1;
+    $("#n-lists").textContent = userListIds().length + 2;
     if (state.listView) renderListPane();
     else if (state.tab === "lists") renderList();
     if (state.sel) {
+      $$("#detail [data-act=tick]").forEach((b) => paintTick(b, +b.dataset.pid));
+      $$("#detail .tickpanel:not([hidden])").forEach((el) => { if (!el.contains(document.activeElement)) renderTickPanel(el); });
       $$("#detail [data-act=save]").forEach((b) => paintSave(b, +b.dataset.pid));
       $$("#detail [data-act=addlist]").forEach((b) => paintAddList(b, +b.dataset.pid));
     }
     $$("#detail .inpick:not([hidden])").forEach((el) => { if (!el.contains(document.activeElement)) renderInlinePicker(el); });
   }
   function paintAddList(btn, pid) {
-    const n = [...lists.keys()].filter((id) => inList(id, pid)).length;
+    const n = userListIds().filter((id) => inList(id, pid)).length;
     btn.classList.toggle("on", n > 0);
     btn.innerHTML = `${ICON.list}<span>${n ? `In ${plural(n, "list")}` : "Add to list"}</span>`;
+  }
+  function paintTick(btn, pid) {
+    const t = tickedOn(pid);
+    btn.classList.toggle("on", !!t);
+    btn.innerHTML = `${ICON.done}<span>${t ? `Sent ${esc(fmtDay(t))}` : "Tick"}</span>`;
+    btn.setAttribute("aria-pressed", !!t);
+    btn.title = t ? "Change the date or remove the tick" : "Mark as sent (today)";
+  }
+  // The date panel under a ticked climb's buttons: change the day, or remove the tick.
+  function renderTickPanel(el) {
+    const pid = +el.dataset.pid, t = tickedOn(pid);
+    if (!t) { el.hidden = true; el.innerHTML = ""; return; }
+    el.innerHTML = `<label class="tickdate"><span>${ICON.done}Sent on</span><input type="date" value="${isoDay(t)}" max="${isoDay(Date.now())}" required></label>
+      <button class="link" data-act="tick-today">Today</button><button class="link danger" data-act="untick">Remove tick</button>`;
+  }
+  function openTickPanel(pid, open) {
+    const el = $(`#detail .tickpanel[data-pid="${pid}"]`);
+    if (!el) return;
+    $$("#detail .inpick").forEach((x) => { x.hidden = true; x.innerHTML = ""; });
+    $$("#detail [data-act=addlist]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+    $$("#detail .tickpanel").forEach((x) => { if (x !== el) { x.hidden = true; x.innerHTML = ""; } });
+    el.hidden = !open;
+    if (open) renderTickPanel(el);
+    else el.innerHTML = "";
   }
   function paintSave(btn, pid) {
     const on = saved.has(pid);
@@ -500,7 +547,8 @@
       const c = map.getCenter();
       store.set("view", { lat: c.lat, lon: c.lng, z: map.getZoom(), region: REG.id });
     });
-    if (store.get("sat", false)) toggleSat(true);
+    // Satellite is the default view (it needs signal, so with none the trail map shows instead).
+    if (store.get("satView", true) && navigator.onLine) toggleSat(true);
     // Start where the climber left off, else show the whole region. Wait until the map has a real
     // size (a tab opened in the background can start at 0×0, which would produce a bogus zoom).
     const initialView = () => {
@@ -667,7 +715,7 @@
     mapEl.classList.toggle("sat", on);
     mapEl.classList.toggle("simple", !on);
     $("#btn-layer").classList.toggle("on", on);
-    store.set("sat", on);
+    store.set("satView", on);
     pathLayers.forEach(({ line, kind, i }) => {
       const st = (on && PATH_SAT[kind]) || PATH[kind] || PATH.trail;
       if (st[i]) line.setStyle(st[i]);
@@ -734,7 +782,9 @@
         if (store.get("sort", null) == null) { state.sort = "near"; $("#sort").value = "near"; }
       } else {
         const c = regionBounds().getCenter();
-        toast(`You’re ${fmtDist(distM({ lat, lon }, { lat: c.lat, lon: c.lng }))} from ${REG.name}. Distances are straight-line.`, 5000);
+        const closer = IDX.regions.filter((r) => r.id !== REG.id).map((r) => ({ r, d: distM({ lat, lon }, regionCenter(r)) })).sort((a, b) => a.d - b.d)[0];
+        if (closer && closer.d < 60000) toast(`You’re near ${closer.r.name}. Tap ${REG.name} at the top to switch regions.`, 6000);
+        else toast(`You’re ${fmtDist(distM({ lat, lon }, { lat: c.lat, lon: c.lng }))} from ${REG.name}. Distances are straight-line.`, 5000);
       }
     }
     updateLocStatus();
@@ -862,7 +912,7 @@
     const nP = filteredProblems(), nB = filteredBoulders();
     $("#n-problems").textContent = nP.length.toLocaleString();
     $("#n-boulders").textContent = nB.length.toLocaleString();
-    $("#n-lists").textContent = lists.size + 1;
+    $("#n-lists").textContent = userListIds().length + 2;
     $("#filters").hidden = state.tab === "lists";
     if (state.tab === "problems") {
       nP.sort(problemSorts()[sort]);
@@ -885,17 +935,19 @@
       highlight();
       return;
     } else {
-      const ids = [LIST_SAVED, ...[...lists.keys()].sort((a, b) => (lists.get(b).updated || 0) - (lists.get(a).updated || 0))];
+      const ids = [LIST_SAVED, LIST_TICKS, ...userListIds().sort((a, b) => (lists.get(b).updated || 0) - (lists.get(a).updated || 0))];
       html = `<li class="lhead"><div><b>Your lists</b><span class="muted">Open a list to see its boulders on the map.</span></div><button class="pill" data-act="new-list">${ICON.plus}<span>New list</span></button></li>` +
         ids.map((id) => {
           const pids = listPids(id);
           const areas = [...new Set(pids.map((p) => A[B[P[p].boulder].area]?.name).filter(Boolean))];
           const nB = new Set(pids.map((p) => P[p].boulder)).size;
           const allDl = pids.length && pids.every((p) => downloaded.has(p));
+          const away = allListPids(id).length - pids.length;
           const meta = pids.length
-            ? `${plural(pids.length, "climb")} on ${plural(nB, "boulder")}${areas.length ? ` · ${esc(areas.slice(0, 2).join(", "))}${areas.length > 2 ? "…" : ""}` : ""}`
-            : id === LIST_SAVED ? "Tap Save on any problem to add it here" : "Empty: add climbs from any problem";
-          return `<li><button class="item" data-go="list/${id}"><span class="licon${id === LIST_SAVED ? " saved" : ""}">${id === LIST_SAVED ? ICON.saved : ICON.list}</span><span class="main"><span class="name">${esc(listName(id))}${allDl ? `<span class="mark dl" title="Downloaded">${ICON.done}</span>` : ""}</span><span class="meta">${meta}</span></span><span class="chev" aria-hidden="true">›</span></button></li>`;
+            ? `${plural(pids.length, "climb")} on ${plural(nB, "boulder")}${areas.length ? ` · ${esc(areas.slice(0, 2).join(", "))}${areas.length > 2 ? "…" : ""}` : ""}${away ? ` · +${away} elsewhere` : ""}`
+            : away ? `${plural(away, "climb")} in other regions`
+            : id === LIST_SAVED ? "Tap Save on any problem to add it here" : id === LIST_TICKS ? "Tap Tick on a climb when you send it" : "Empty: add climbs from any problem";
+          return `<li><button class="item" data-go="list/${id}"><span class="licon${id === LIST_SAVED ? " saved" : id === LIST_TICKS ? " ticks" : ""}">${id === LIST_SAVED ? ICON.saved : id === LIST_TICKS ? ICON.done : ICON.list}</span><span class="main"><span class="name">${esc(listName(id))}${allDl ? `<span class="mark dl" title="Downloaded">${ICON.done}</span>` : ""}</span><span class="meta">${meta}</span></span><span class="chev" aria-hidden="true">›</span></button></li>`;
         }).join("") +
         `<li class="savedhead"><div class="sync">${state.user ? `Your lists sync to ${esc(state.user.email || state.user.name)}.` : window.AtlasAuth ? `<button class="link" data-act="signin">Sign in with Google</button> to keep your lists on every device.` : "Lists are kept on this device."} Sharing a list creates a link anyone can open, no account needed.</div></li>`;
     }
@@ -1024,11 +1076,13 @@
               </button>
               <div class="more"><div class="more-in">
                 <div class="acts">
+                  <button class="pill tick" data-act="tick" data-pid="${p.id}"></button>
                   <button class="pill" data-act="save" data-pid="${p.id}"></button>
                   <button class="pill" data-act="addlist" data-pid="${p.id}"></button>
                   <button class="pill" data-act="dl" data-pid="${p.id}"></button>
                   ${navigator.share ? `<button class="pill" data-act="share" data-pid="${p.id}">${ICON.share}<span>Share</span></button>` : ""}
                 </div>
+                <div class="tickpanel" data-pid="${p.id}" hidden></div>
                 <div class="inpick" data-pid="${p.id}" hidden></div>
                 ${p.where ? `<p><b>Where:</b> ${esc(p.where)}</p>` : ""}
                 ${p.fa ? `<p><b>FA:</b> ${esc(p.fa)}</p>` : ""}
@@ -1040,6 +1094,7 @@
         <p class="approach"><a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.name)} on Mountain Project ↗</a> · <a href="https://maps.apple.com/?daddr=${b.lat},${b.lon}&dirflg=w" target="_blank" rel="noopener">Walk here (Apple)</a> · <a href="https://www.google.com/maps/dir/?api=1&destination=${b.lat},${b.lon}&travelmode=walking" target="_blank" rel="noopener">Google</a></p>
       </div>`;
     $$("#detail [data-act=save]").forEach((btn) => paintSave(btn, +btn.dataset.pid));
+    $$("#detail [data-act=tick]").forEach((btn) => paintTick(btn, +btn.dataset.pid));
     $$("#detail [data-act=dl]").forEach((btn) => paintDl(btn, +btn.dataset.pid));
     $$("#detail [data-act=addlist]").forEach((btn) => paintAddList(btn, +btn.dataset.pid));
     updateWhere();
@@ -1163,9 +1218,7 @@
       ? `<p class="ok">${ICON.done} Installed on this device.</p>`
       : installPrompt
         ? `<button class="pill solid" data-act="install">${ICON.dl}<span>Install app</span></button><p class="muted">Installs like an app: opens full screen and keeps your offline data.</p>`
-        : isIOS()
-          ? `<p><b>On iPhone:</b> tap <b>Share</b> <svg class="inl" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M5 12v8h14v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> then <b>Add to Home Screen</b>. Home Screen apps keep their offline data; Safari can clear it for sites you haven’t opened in a while.</p>`
-          : `<p class="muted">In your browser menu, choose <b>Install</b> or <b>Add to Home Screen</b> to use it like an app.</p>`;
+        : `<button class="pill solid" data-act="install-guide">${GI.add}<span>Add to Home Screen</span></button><p class="muted">Step-by-step for this browser. Home Screen apps keep their offline data${isIOS() ? "; Safari can clear it for sites you haven’t opened in a while" : ""}.</p>`;
     el.innerHTML = `
       <div class="ostat ${regionSaved ? "ok" : ""}">${regionSaved ? ICON.done : ICON.dl}<div><b>${esc(REG.name)} ${regionSaved ? "is saved on this device" : "isn’t saved yet"}</b><span>${REG.problems.length.toLocaleString()} problems on ${REG.boulders.length.toLocaleString()} boulders across ${REG.areas.length} areas${usage ? ` · ${usage}` : ""}</span></div></div>
       ${regionSaved ? "" : `<button class="pill solid" data-act="save-region">${ICON.dl}<span>Save ${esc(REG.name)} for offline</span></button>`}
@@ -1173,10 +1226,109 @@
         <div><b>Works with no signal</b><ul><li>Trail map &amp; every boulder</li><li>All problems, grades &amp; notes</li><li>Boulder drawings</li><li>Your GPS location (needs no data)</li><li>Saved &amp; downloaded climbs</li></ul></div>
         <div><b>Needs signal</b><ul><li>Satellite view</li><li>Playing beta videos</li><li>Syncing saved climbs</li></ul></div>
       </div>
+      ${IDX.regions.length > 1 ? `<h4>Regions on this device</h4><ul class="oregions">${(await Promise.all(IDX.regions.map(async (r) => ({ r, ok: "caches" in window && !!(await caches.match(`data/${r.file}`).catch(() => null)) })))).map(({ r, ok }) => `<li><span><b>${esc(r.name)}</b><span class="muted">${r.problems.toLocaleString()} problems · ${(r.bytes / 1048576).toFixed(1)} MB</span></span>${ok ? `<span class="ok">${ICON.done}Saved</span>` : `<button class="pill" data-act="save-region-file" data-file="${esc(r.file)}">${ICON.dl}<span>Save</span></button>`}</li>`).join("")}</ul>` : ""}
       <p><b>${plural(downloaded.size, "climb")} downloaded</b> with beta video lists for offline.${persisted ? " Storage is protected from automatic cleanup." : ""}</p>
       <h4>Use it like an app</h4>
       ${install}
       <p class="muted">Open this page once with signal (Wi-Fi or cell). After that it opens and works at the boulders with no connection.</p>`;
+  }
+  // ------------------------------------------------------------------ add to home screen
+  const GI = {
+    share: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3m-4 4 4-4 4 4M6 10H5v11h14V10h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    more: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>`,
+    kebab: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>`,
+    burger: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+    add: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+    install: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v6m-3-3 3 3 3-3M8 21h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    open: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  };
+  // What to tap in this browser: { title, steps: [[icon, html]], arrow: "bottom-right" | "bottom" | "top-right" | null }
+  function installHow() {
+    const ua = navigator.userAgent;
+    const ios = isIOS(), android = /Android/i.test(ua);
+    const ver = +(ua.match(/Version\/(\d+)/)?.[1] || 0);
+    const iosMajor = +(ua.match(/OS (\d+)_/)?.[1] || 0);
+    if (/FBAN|FBAV|Instagram|Snapchat|TikTok|LinkedInApp|Line\/|GSA\/|Messenger/i.test(ua)) {
+      const b = ios ? "Safari" : "Chrome";
+      return { title: `Open in ${b} first`, arrow: ios ? "bottom-right" : "top-right", steps: [
+        [GI.more, `Tap the <b>menu</b> in this app’s browser`],
+        [GI.open, `Choose <b>Open in ${b}</b> (or <b>Open in browser</b>)`],
+        [GI.add, `Then tap the Add to Home Screen button again from there`]] };
+    }
+    if (ios) {
+      if (/CriOS/.test(ua)) return { title: "Add to your Home Screen", arrow: "top-right", steps: [
+        [GI.share, `Tap <b>Share</b> at the right end of the address bar`],
+        [GI.add, `Scroll down and tap <b>Add to Home Screen</b>`],
+        [GI.check, `Tap <b>Add</b>`]] };
+      if (/FxiOS/.test(ua)) return { title: "Add to your Home Screen", arrow: "bottom-right", steps: [
+        [GI.burger, `Tap the <b>menu</b> at the bottom right`],
+        [GI.share, `Tap <b>Share</b>`],
+        [GI.add, `Tap <b>Add to Home Screen</b>, then <b>Add</b>`]] };
+      if (/EdgiOS/.test(ua)) return { title: "Add to your Home Screen", arrow: "bottom", steps: [
+        [GI.more, `Tap the <b>•••</b> menu at the bottom`],
+        [GI.share, `Tap <b>Share</b>`],
+        [GI.add, `Tap <b>Add to Home Screen</b>, then <b>Add</b>`]] };
+      if (ver >= 26 || iosMajor >= 26) return { title: "Add to your Home Screen", arrow: "bottom-right", steps: [
+        [GI.more, `Tap <b>•••</b> at the bottom right, next to the address`],
+        [GI.share, `Tap <b>Share</b>`],
+        [GI.add, `Scroll down and tap <b>Add to Home Screen</b>`],
+        [GI.check, `Leave <b>Open as Web App</b> on and tap <b>Add</b>`]] };
+      return { title: "Add to your Home Screen", arrow: "bottom", steps: [
+        [GI.share, `Tap <b>Share</b> in the bar at the bottom`],
+        [GI.add, `Scroll down and tap <b>Add to Home Screen</b>`],
+        [GI.check, `Tap <b>Add</b>`]] };
+    }
+    if (android) {
+      if (/SamsungBrowser/.test(ua)) return { title: "Add to your Home screen", arrow: "bottom-right", steps: [
+        [GI.burger, `Tap the <b>menu</b> at the bottom right`],
+        [GI.add, `Tap <b>Add page to</b>, then <b>Home screen</b>`],
+        [GI.check, `Tap <b>Add</b>`]] };
+      if (/Firefox/.test(ua)) return { title: "Add to your Home screen", arrow: "top-right", steps: [
+        [GI.kebab, `Tap <b>⋮</b> (top or bottom right)`],
+        [GI.add, `Tap <b>Add to Home screen</b> (or <b>Install</b>)`],
+        [GI.check, `Tap <b>Add</b>`]] };
+      return { title: "Add to your Home screen", arrow: "top-right", steps: [
+        [GI.kebab, `Tap <b>⋮</b> at the top right`],
+        [GI.add, `Tap <b>Add to Home screen</b> (or <b>Install app</b>)`],
+        [GI.check, `Tap <b>Install</b> or <b>Add</b>`]] };
+    }
+    if (/Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua)) return { title: "Add to your Dock", arrow: null, steps: [
+      [GI.share, `In the menu bar, choose <b>File</b>, then <b>Add to Dock</b>`],
+      [GI.check, `Click <b>Add</b>. It opens like an app.`]] };
+    if (/Chrome|Edg\//.test(ua)) return { title: "Install the app", arrow: "top-right", steps: [
+      [GI.install, `Click the <b>install</b> icon at the right end of the address bar`],
+      [GI.kebab, `Or open the <b>⋮</b> / <b>•••</b> menu and choose <b>Install Boulder Atlas</b>`],
+      [GI.check, `Click <b>Install</b>`]] };
+    return { title: "Use it like an app", arrow: null, steps: [
+      [GI.add, `This browser can’t install sites. On your phone, open this page in Safari (iPhone) or Chrome (Android) and add it to your Home Screen.`]] };
+  }
+  async function openInstallGuide() {
+    $("#installnudge").hidden = true;
+    if (installPrompt) {
+      installPrompt.prompt();
+      const choice = await installPrompt.userChoice.catch(() => null);
+      installPrompt = null;
+      if (choice?.outcome === "accepted") toast("Installed. Open Boulder Atlas from your home screen.");
+      return;
+    }
+    const how = installHow();
+    const g = $("#installguide");
+    g.querySelector(".igcard").innerHTML = `
+      <div class="ighead"><span class="igapp"><img src="icons/icon-192.png" alt=""></span><div><b>${esc(how.title)}</b><span>Opens full screen like an app and works at the boulders with no signal.</span></div><button class="x" data-act="ig-close" aria-label="Close">×</button></div>
+      <ol class="igsteps">${how.steps.map(([icon, html], i) => `<li style="--d:${i * 90}ms"><span class="ignum">${i + 1}</span><span class="igicon">${icon}</span><span class="igtext">${html}</span></li>`).join("")}</ol>
+      <button class="pill solid igdone" data-act="ig-close">Got it</button>`;
+    g.dataset.arrow = how.arrow || "none";
+    g.hidden = false;
+    store.set("installDismissed", Date.now());
+  }
+  // The offer: on a phone or tablet, not installed, after a little use, at most every two weeks.
+  function maybeOfferInstall() {
+    if (standalone() || !(isIOS() || /Android/i.test(navigator.userAgent))) return;
+    if (Date.now() - store.get("installDismissed", 0) < 14 * 864e5) return;
+    if (store.get("visits", 0) < 2 && performance.now() < 40000) { setTimeout(maybeOfferInstall, 40000 - performance.now()); return; }
+    if (state.sel || !$("#offline").hidden || !$("#picker").hidden) { setTimeout(maybeOfferInstall, 15000); return; }
+    $("#installnudge").hidden = false;
   }
   function openOffline() {
     $("#offline").hidden = false;
@@ -1189,6 +1341,7 @@
   // the numbered pins read like a circuit.
   let pinLayer = null;
   const currentListPids = () => (state.listView?.shared ? state.listView.shared.pids.filter((p) => P[p]) : listPids(state.listView?.id));
+  // (shared.pids keeps climbs from every region; P only has this region's)
   function listOrder(pids) {
     const byB = new Map();
     for (const pid of pids) {
@@ -1249,19 +1402,22 @@
     const v = state.listView;
     if (!v) return;
     const shared = !!v.shared;
-    const own = !shared && v.id !== LIST_SAVED;
+    const own = !shared && v.id !== LIST_SAVED && v.id !== LIST_TICKS;
+    const isTicks = v.id === LIST_TICKS;
     const name = shared ? v.shared.name : listName(v.id);
     const pids = currentListPids();
+    const hardest = isTicks ? pids.map((p) => P[p]).filter((p) => p.g != null).sort((a, b) => b.g - a.g)[0] : null;
     const groups = listOrder(pids);
     const nDl = pids.filter((p) => downloaded.has(p)).length;
     const areas = [...new Set(groups.map((g) => A[g.b.area]?.name).filter(Boolean))];
+    const awayN = (shared ? v.shared.pids : allListPids(v.id)).filter((p) => !P[p]).length;
     $("#listpane").innerHTML = `
       <div class="dhead">
         <div class="dtop">
           <button class="back" data-act="lists-back" aria-label="Back to lists"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Lists</button>
           <h2>${esc(name)}</h2>
         </div>
-        <div class="dsub">${shared ? "Shared with you · " : ""}${plural(pids.length, "climb")} on ${plural(groups.length, "boulder")}${areas.length ? ` · ${esc(areas.join(", "))}` : ""}</div>
+        <div class="dsub">${shared ? "Shared with you · " : ""}${pids.length || !awayN ? `${plural(pids.length, "climb")} on ${plural(groups.length, "boulder")}${areas.length ? ` · ${esc(areas.join(", "))}` : ""}${awayN ? ` · +${awayN} in other regions` : ""}${hardest ? ` · hardest ${esc(hardest.grade.split(" ")[0])}` : ""}` : `${plural(awayN, "climb")} in other regions`}</div>
         <div class="acts lacts">
           ${shared ? `<button class="pill solid" data-act="keep-shared">${ICON.plus}<span>Save to my lists</span></button>` : ""}
           ${groups.length ? `<button class="pill" data-act="map-list">${ICON.map}<span>Fit map</span></button>` : ""}
@@ -1274,10 +1430,22 @@
         ${groups.map((g, i) => `
           <li class="lb">
             <button class="lbh" data-go="b/${g.b.id}"><span class="pinno">${i + 1}</span><span class="main"><span class="name">${esc(g.b.name)}</span><span class="meta">${esc(A[g.b.area]?.name ?? "")}${g.b.sector && g.b.sector !== A[g.b.area]?.name ? ` · ${esc(g.b.sector)}` : ""}</span></span>${distCell(g.b)}</button>
-            <ul>${g.ps.map((p) => `<li><button class="lp" data-go="p/${p.id}">${gradeHTML(p)}<span class="main"><span class="name">${esc(p.name)}${safetyHTML(p)}${downloaded.has(p.id) ? `<span class="mark dl" title="Downloaded">${ICON.done}</span>` : ""}</span><span class="meta">${starsHTML(p.stars)}${votesHTML(p.votes)}${p.height_ft ? ` · ${p.height_ft} ft` : ""}${p.videos?.length ? ` · <span class="vids">${ICON.play}${p.videos.length}</span>` : ""}</span></span></button>${shared ? "" : `<button class="rm" data-act="rm-from-list" data-pid="${p.id}" aria-label="Remove ${esc(p.name)} from this list">×</button>`}</li>`).join("")}</ul>
-          </li>`).join("") || `<li class="empty">${v.id === LIST_SAVED ? "Nothing saved yet. Open any problem and tap <b>Save</b>." : "This list is empty. Open any problem and tap <b>Add to list</b>."}</li>`}
-      </ol>`;
+            <ul>${g.ps.map((p) => `<li><button class="lp" data-go="p/${p.id}">${gradeHTML(p)}<span class="main"><span class="name">${esc(p.name)}${safetyHTML(p)}${downloaded.has(p.id) ? `<span class="mark dl" title="Downloaded">${ICON.done}</span>` : ""}</span><span class="meta">${starsHTML(p.stars)}${votesHTML(p.votes)}${p.height_ft ? ` · ${p.height_ft} ft` : ""}${p.videos?.length ? ` · <span class="vids">${ICON.play}${p.videos.length}</span>` : ""}${isTicks && tickedOn(p.id) ? ` · <span class="sent">${ICON.done}${esc(fmtDay(tickedOn(p.id)))}</span>` : ""}</span></span></button>${shared ? "" : `<button class="rm" data-act="rm-from-list" data-pid="${p.id}" aria-label="Remove ${esc(p.name)} from this list">×</button>`}</li>`).join("")}</ul>
+          </li>`).join("") || `<li class="empty">${v.id === LIST_SAVED ? "Nothing saved yet. Open any problem and tap <b>Save</b>." : isTicks ? "No ticks yet. Open a climb and tap <b>Tick</b> when you send it." : "This list is empty. Open any problem and tap <b>Add to list</b>."}</li>`}
+      </ol>
+      <div class="elsewhere" hidden></div>`;
     drawListPins(groups);
+    // Climbs on this list from other regions: one button per region.
+    const away = (shared ? v.shared.pids : allListPids(v.id)).filter((p) => !P[p]);
+    if (away.length) {
+      if (!groups.length) $("#listpane .llist").innerHTML = `<li class="empty">All of this list’s climbs are in other regions.</li>`;
+      regionsOf(away).then((m) => {
+        const el = $("#listpane .elsewhere");
+        if (!el || state.listView !== v || !m.size) return;
+        el.innerHTML = [...m].map(([rid, n]) => `<button class="item" data-act="list-region" data-region="${rid}"><span class="main"><span class="name">${plural(n, "more climb")} in ${esc(regionName(rid))}</span><span class="meta">Open ${esc(regionName(rid))} to see them on the map</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
+        el.hidden = false;
+      });
+    }
     return groups;
   }
   function openList(view) {
@@ -1325,7 +1493,17 @@
   function openShared(nameEnc, idsEnc) {
     let name = "Shared list";
     try { name = b64u.dec(nameEnc).slice(0, 60) || name; } catch { /* keep the default name */ }
-    const pids = [...new Set(idsEnc.split(".").map((x) => parseInt(x, 36)))].filter((p) => P[p]);
+    const pids = [...new Set(idsEnc.split(".").map((x) => parseInt(x, 36)))].filter((p) => p > 0);
+    // A list from another region opens there (most of its climbs decide).
+    const here = pids.filter((p) => P[p]).length;
+    if (here < pids.length / 2) {
+      regionsOf(pids).then((m) => {
+        const [best, n] = [...m][0] || [];
+        if (best && n > here) switchRegion(best, location.hash.slice(1));
+        else openList({ shared: { name, pids } });
+      });
+      return;
+    }
     openList({ shared: { name, pids } });
   }
   async function shareList(name, pids) {
@@ -1350,7 +1528,7 @@
   // Add to list: a small panel that opens right under the climb's buttons (tap again to close).
   function renderInlinePicker(el) {
     const pid = +el.dataset.pid;
-    const ids = [LIST_SAVED, ...[...lists.keys()].sort((a, b) => listName(a).localeCompare(listName(b)))];
+    const ids = [LIST_SAVED, ...userListIds().sort((a, b) => listName(a).localeCompare(listName(b)))];
     el.innerHTML = `<ul class="pick">${ids.map((id) => `<li><label><input type="checkbox" data-list="${id}" ${inList(id, pid) ? "checked" : ""}><span>${id === LIST_SAVED ? ICON.saved : ICON.list}${esc(listName(id))}</span><span class="muted">${listPids(id).length}</span></label></li>`).join("")}</ul>
       <form class="newl"><input type="text" maxlength="60" placeholder="New list, e.g. Projects" autocomplete="off" enterkeyhint="done"><button class="pill solid" type="submit">${ICON.plus}<span>Create</span></button></form>`;
   }
@@ -1359,6 +1537,7 @@
     if (!el) return;
     const open = el.hidden;
     $$("#detail .inpick").forEach((x) => { x.hidden = true; x.innerHTML = ""; });
+    $$("#detail .tickpanel").forEach((x) => { x.hidden = true; x.innerHTML = ""; });
     $$("#detail [data-act=addlist]").forEach((b) => b.setAttribute("aria-expanded", "false"));
     if (open) {
       renderInlinePicker(el);
@@ -1393,9 +1572,10 @@
     const [kind, idStr] = parts;
     const id = +idStr;
     if (kind === "p" && P[id]) openBoulder(P[id].boulder, id);
-    else if (kind === "b" && B[id]) openBoulder(id, null);
-    else if (kind === "list" && (idStr === LIST_SAVED || lists.has(idStr))) openList({ id: idStr });
+    else if ((kind === "b" || kind === "p") && B[id]) openBoulder(id, null);
+    else if (kind === "list" && (idStr === LIST_SAVED || idStr === LIST_TICKS || lists.has(idStr))) openList({ id: idStr });
     else if (kind === "share" && parts.length >= 3) openShared(parts[1], parts[2]);
+    else if ((kind === "p" || kind === "b") && id) openElsewhere([id], location.hash.slice(1));
     else {
       if (state.listView) clearListMode();
       closeDetail();
@@ -1581,12 +1761,13 @@
     const m = $("#acctmenu");
     m.hidden = forceOpen ? false : !m.hidden;
     if (m.hidden) return;
+    $("#regionmenu").hidden = true;
     if (!state.user) {
       m.innerHTML = `<p><b>Sign in to sync your lists</b><br><span class="muted">Saved climbs and your lists follow you to every device. Downloads stay on each device.</span></p><div class="gbtn" id="gbtn"></div>`;
       window.AtlasAuth?.signIn($("#gbtn"));
       return;
     }
-    m.innerHTML = `<p><b>${esc(state.user.name || "")}</b><br><span class="muted">${esc(state.user.email || "")}</span></p><p class="muted">${plural(saved.size, "saved climb")} and ${plural(lists.size, "list")}, synced across your devices.</p><button class="pill" data-act="signout">Sign out</button>`;
+    m.innerHTML = `<p><b>${esc(state.user.name || "")}</b><br><span class="muted">${esc(state.user.email || "")}</span></p><p class="muted">${plural(saved.size, "saved climb")}, ${plural(Object.keys(lists.get(LIST_TICKS)?.items || {}).length, "tick")} and ${plural(userListIds().length, "list")}, synced across your devices.</p><button class="pill" data-act="signout">Sign out</button>`;
   }
 
   // ------------------------------------------------------------------ wire up
@@ -1641,6 +1822,30 @@
       if (a === "back") return back();
       if (a === "locate") return startLocate(true);
       if (a === "addlist") return toggleInlinePicker(+act.dataset.pid);
+      if (a === "tick") {
+        // First tap: sent today (the date panel opens to change it). Later taps show/hide the panel.
+        const pid = +act.dataset.pid;
+        const panel = $(`#detail .tickpanel[data-pid="${pid}"]`);
+        if (!tickedOn(pid)) {
+          setTick(pid, todayMs());
+          openTickPanel(pid, true);
+          toast(`Ticked ${P[pid].name} · ${fmtDay(todayMs())}`);
+        } else openTickPanel(pid, panel.hidden);
+        return;
+      }
+      if (a === "untick") {
+        const pid = +act.closest(".tickpanel").dataset.pid;
+        setTick(pid, null);
+        openTickPanel(pid, false);
+        toast(`Removed the tick on ${P[pid].name}.`);
+        return;
+      }
+      if (a === "tick-today") {
+        const pid = +act.closest(".tickpanel").dataset.pid;
+        setTick(pid, todayMs());
+        renderTickPanel(act.closest(".tickpanel"));
+        return;
+      }
       if (a === "save") {
         const pid = +act.dataset.pid;
         setSaved(pid, !saved.has(pid));
@@ -1696,6 +1901,7 @@
         return;
       }
       if (a === "rm-from-list") return setInList(v.id, +act.dataset.pid, false);
+      if (a === "list-region") return switchRegion(act.dataset.region, location.hash.slice(1) || (v.id ? `list/${v.id}` : ""));
       if (a === "keep-shared") {
         const id = createList(v.shared.name, pids);
         toast(`Saved “${v.shared.name}” to your lists.`);
@@ -1708,6 +1914,8 @@
     $("#detail").addEventListener("change", (e) => {
       const cb = e.target.closest(".inpick input[data-list]");
       if (cb) setInList(cb.dataset.list, +cb.closest(".inpick").dataset.pid, cb.checked);
+      const day = e.target.closest(".tickpanel input[type=date]");
+      if (day && day.value) setTick(+day.closest(".tickpanel").dataset.pid, dayMs(day.value > isoDay(Date.now()) ? isoDay(Date.now()) : day.value));
     });
     $("#detail").addEventListener("submit", (e) => {
       const panel = e.target.closest(".inpick");
@@ -1751,10 +1959,23 @@
     $("#btn-fit").addEventListener("click", () => (state.area !== "all" ? fitArea(state.area) : fitRegion()));
     $("#btn-offline").addEventListener("click", openOffline);
     $("#btn-account").addEventListener("click", () => accountMenu());
-    // Tapping anywhere outside the account menu closes it.
+    $("#btn-region").addEventListener("click", () => regionMenu());
+    $("#installnudge").addEventListener("click", (e) => {
+      if (e.target.closest("[data-act=ig-later]")) { $("#installnudge").hidden = true; store.set("installDismissed", Date.now()); return; }
+      openInstallGuide();
+    });
+    $("#installguide").addEventListener("click", (e) => {
+      if (e.target.id === "installguide" || e.target.closest("[data-act=ig-close]")) $("#installguide").hidden = true;
+    });
+    $("#regionmenu").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-region]");
+      if (b) switchRegion(b.dataset.region);
+    });
+    // Tapping anywhere outside a menu closes it.
     document.addEventListener("pointerdown", (e) => {
-      const m = $("#acctmenu");
+      const m = $("#acctmenu"), r = $("#regionmenu");
       if (!m.hidden && !e.target.closest("#acctmenu, #btn-account")) m.hidden = true;
+      if (!r.hidden && !e.target.closest("#regionmenu, #btn-region")) { r.hidden = true; $("#btn-region").setAttribute("aria-expanded", "false"); }
     });
     // iPhone: don't let a pinch on the page chrome (outside the map) zoom the whole page.
     document.addEventListener("gesturestart", (e) => { if (!e.target.closest?.("#map")) e.preventDefault(); });
@@ -1765,12 +1986,22 @@
       const a = e.target.closest("[data-act]")?.dataset.act;
       if (e.target.id === "offline" || a === "close") { $("#offline").hidden = true; return; }
       if (a === "install" && installPrompt) { installPrompt.prompt(); installPrompt = null; setTimeout(renderOffline, 1500); }
+      if (a === "install-guide") { $("#offline").hidden = true; openInstallGuide(); }
       if (a === "save-region") { await cacheRegion(); persistStorage(); renderOffline(); }
+      if (a === "save-region-file") {
+        const btn = e.target.closest("[data-act]");
+        btn.disabled = true;
+        try { await (await caches.open("atlas-data")).add(`data/${btn.dataset.file}`); persistStorage(); }
+        catch { toast("Couldn’t save that region. Try again with signal."); }
+        renderOffline();
+      }
     });
     addEventListener("hashchange", route_);
     addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        if (!$("#picker").hidden) $("#picker").hidden = true;
+        if (!$("#installguide").hidden) $("#installguide").hidden = true;
+        else if (!$("#regionmenu").hidden) $("#regionmenu").hidden = true;
+        else if (!$("#picker").hidden) $("#picker").hidden = true;
         else if (!$("#offline").hidden) $("#offline").hidden = true;
         else if (state.sel) back();
         else if (state.listView) listsBack();
@@ -1780,9 +2011,68 @@
     addEventListener("offline", onNet);
   }
 
-  let REG_FILE = "";
+  let REG_FILE = "", IDX = null;
+  const regionCenter = (r) => ({ lat: (r.bbox[0] + r.bbox[2]) / 2, lon: (r.bbox[1] + r.bbox[3]) / 2 });
+
+  // Open another region: the page reloads into it (with an optional route, e.g. a list or climb).
+  async function switchRegion(id, route = "") {
+    const r = IDX?.regions.find((x) => x.id === id);
+    if (!r || (REG && id === REG.id)) { $("#regionmenu").hidden = true; return false; }
+    if (!navigator.onLine && "caches" in window && !(await caches.match(`data/${r.file}`).catch(() => null))) {
+      toast(`${r.name} isn’t saved on this device yet. Open it once with signal (or save it from the download menu).`, 5000);
+      return false;
+    }
+    store.set("region", id);
+    history.replaceState(null, "", location.pathname + location.search + (route ? `#${route}` : ""));
+    document.body.classList.add("switching");
+    location.reload();
+    return true;
+  }
+  function regionMenu(forceOpen) {
+    const m = $("#regionmenu");
+    m.hidden = forceOpen ? false : !m.hidden;
+    $("#btn-region").setAttribute("aria-expanded", String(!m.hidden));
+    if (m.hidden) return;
+    $("#acctmenu").hidden = true;
+    const rs = [...IDX.regions];
+    if (state.me) rs.sort((a, b) => distM(state.me, regionCenter(a)) - distM(state.me, regionCenter(b)));
+    m.innerHTML = `<p class="rmh"><b>Regions</b><span class="muted">${rs.length} in the atlas so far</span></p>
+      <ul class="rlist">${rs.map((r) => {
+        const here = r.id === REG.id;
+        const far = state.me ? fmtDist(distM(state.me, regionCenter(r))) : "";
+        return `<li><button data-region="${r.id}" class="${here ? "on" : ""}"${here ? ' aria-current="true"' : ""}><span class="main"><span class="name">${esc(r.name)}</span><span class="meta">${esc(r.place)} · ${r.problems.toLocaleString()} problems</span></span>${here ? `<span class="here">${ICON.done}</span>` : far ? `<span class="dist">${far}</span>` : `<span class="chev" aria-hidden="true">›</span>`}</button></li>`;
+      }).join("")}</ul>`;
+  }
+  // Which region each climb (or boulder) id lives in, loaded only when something points elsewhere.
+  let idsIndex = null;
+  async function regionsOf(ids) {
+    if (!idsIndex) {
+      try {
+        const raw = await (await fetch("data/ids.json")).json();
+        idsIndex = new Map();
+        for (const [rid, packed] of Object.entries(raw)) for (const x of packed.split(".")) idsIndex.set(parseInt(x, 36), rid);
+      } catch { return new Map(); }
+    }
+    const out = new Map();
+    for (const id of ids) {
+      const r = idsIndex.get(+id);
+      if (r && r !== REG.id) out.set(r, (out.get(r) || 0) + 1);
+    }
+    return new Map([...out].sort((a, b) => b[1] - a[1]));
+  }
+  const regionName = (id) => IDX?.regions.find((r) => r.id === id)?.name ?? id;
+  // A link to a climb, boulder or list in another region opens that region.
+  async function openElsewhere(ids, route) {
+    const best = [...(await regionsOf(ids)).keys()][0];
+    if (!best || !(await switchRegion(best, route))) {
+      history.replaceState(null, "", location.pathname + location.search);
+      closeDetail();
+    }
+  }
+
   async function main() {
     const idx = await (await fetch("data/regions.json")).json();
+    IDX = idx;
     const region = idx.regions.find((r) => r.id === store.get("region", idx.regions[0].id)) || idx.regions[0];
     REG_FILE = `data/${region.file}`;
     REG = await (await fetch(REG_FILE)).json();
@@ -1790,9 +2080,9 @@
     REG.boulders.forEach((b) => (B[b.id] = b));
     REG.areas.forEach((a) => (A[a.id] = a));
     REG.problems = REG.problems.filter((p) => B[p.boulder]);
-    for (const id of [...saved.keys()]) if (!P[id]) saved.delete(id);
     $("#gen").textContent = new Date(REG.generated + "T12:00:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
     $("#subtitle").textContent = `${REG.name} · ${REG.problems.length.toLocaleString()} problems`;
+    $("#btn-region").title = IDX.regions.length > 1 ? "Switch region" : REG.name;
     document.title = `Boulder Atlas · ${REG.name}`;
     renderChips();
     renderAreaSelect();
@@ -1805,6 +2095,8 @@
     route_();
     onNet();
     startLocate(false);
+    store.set("visits", store.get("visits", 0) + 1);
+    setTimeout(maybeOfferInstall, 6000);
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
       navigator.serviceWorker.register("sw.js").then(() => cacheRegion()).catch(() => {});
       // The app opens from the saved copy; if the background check finds a newer version right after
