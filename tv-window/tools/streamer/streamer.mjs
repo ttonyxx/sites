@@ -74,7 +74,7 @@ try {
   if (orphans.length) console.log(`stopped ${orphans.length} leftover encoder(s)`);
 } catch {}
 const LIVE = fs.mkdtempSync(path.join(os.tmpdir(), "dibs-live-"));
-const VERSION = "2026-11-15.4";
+const VERSION = "2026-11-28.1";
 // Stream size. The page still renders at 1920x1080 (the TV layout Dibs expects); the capture is scaled down.
 // 720p is plenty for Dibs's big type and halves the work per frame on a busy Mac. OUT=1080 for full HD.
 const OUT_H = Number(process.env.OUT || 720);
@@ -586,8 +586,13 @@ function lanAddressFor(remote) {
   const same = ips.find((i) => remote && i.address.split(".").slice(0, 3).join(".") === remote.split(".").slice(0, 3).join("."));
   return (same || ips[0])?.address || "127.0.0.1";
 }
-const ssdp = dgram.createSocket({ type: "udp4", reuseAddr: true });
-ssdp.on("message", (msg, rinfo) => {
+// A multicast membership belongs to the address the Mac had when it joined. When DHCP hands the Mac a new
+// address, macOS drops it and the TV's searches stop arriving (Window then can't find this streamer, though
+// everything else keeps working). So join on every LAN address, and start over whenever they change.
+const lanIps = () => Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === "IPv4" && !i.internal).map((i) => i.address).sort();
+let ssdp = null;
+let ssdpIps = "";
+function answerSearch(sock, msg, rinfo) {
   const text = msg.toString();
   if (!/^M-SEARCH/i.test(text)) return;
   const st = (text.match(/^ST:\s*(.+)$/im) || [])[1]?.trim();
@@ -598,13 +603,30 @@ ssdp.on("message", (msg, rinfo) => {
     `SERVER: ${os.type()}/${os.release()} UPnP/1.0 dibs-tv-streamer/1`,
     `ST: ${SSDP_ST}`, `USN: uuid:dibs-tv-streamer-${os.hostname()}::${SSDP_ST}`, "", "",
   ].join("\r\n");
-  ssdp.send(reply, rinfo.port, rinfo.address);
-});
-ssdp.on("error", (e) => log("ssdp:", e.message));
-if (process.env.NO_SSDP !== "1") {
-  ssdp.bind(1900, () => {
-    try { ssdp.addMembership("239.255.255.250"); } catch (e) { log("ssdp membership:", e.message); }
+  sock.send(reply, rinfo.port, rinfo.address);
+}
+function startSsdp() {
+  const ips = lanIps();
+  ssdpIps = ips.join(",");
+  try { ssdp?.close(); } catch {}
+  const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
+  sock.on("message", (msg, rinfo) => answerSearch(sock, msg, rinfo));
+  sock.on("error", (e) => log("ssdp:", e.message));
+  sock.bind(1900, () => {
+    for (const ip of ips) {
+      try { sock.addMembership("239.255.255.250", ip); } catch (e) { log(`ssdp membership on ${ip}:`, e.message); }
+    }
+    log(`ssdp: answering TVs on ${ips.join(", ") || "(no LAN address yet)"}`);
   });
+  ssdp = sock;
+}
+if (process.env.NO_SSDP !== "1") {
+  startSsdp();
+  setInterval(() => {
+    if (lanIps().join(",") === ssdpIps) return;
+    log("LAN address changed; rejoining SSDP");
+    startSsdp();
+  }, 15000);
 }
 
 // ---- native TV bridge ------------------------------------------------------------------------------
