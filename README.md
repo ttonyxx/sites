@@ -11,7 +11,7 @@ https://tonyxin.com/sites/<folder>/
 | Site | URL | What it is |
 | --- | --- | --- |
 | [`boulder-atlas`](boulder-atlas) | [tonyxin.com/sites/boulder-atlas](https://tonyxin.com/sites/boulder-atlas/) | **Boulder Atlas**: an offline-first map of bouldering areas, starting with Bishop: every problem, beta videos, your live location, saved climbs, boulders drawn to scale |
-| [`training`](training) | [tonyxin.com/sites/training](https://tonyxin.com/sites/training/) | **Climb Plan**: an 18-week bouldering plan for the Tension Board and rock. Shows the next session, times hangs and rests, logs sets and boulders, and picks the next weights. Works offline; the log stays on the device |
+| [`training`](training) | [tonyxin.com/sites/training](https://tonyxin.com/sites/training/) | **Climb Plan**: an 18-week bouldering plan for the Tension Board and rock. Shows the next session, times hangs and rests, logs sets and boulders, and picks the next weights. Works offline; signing in with Google keeps one log on every device |
 | [`pirates`](pirates) | [tonyxin.com/sites/pirates](https://tonyxin.com/sites/pirates/) | **Pirates Blitz**: an arcade trainer for the anagram-stealing word game Pirates |
 | [`sleep-when-done`](sleep-when-done) | [tonyxin.com/sites/sleep-when-done](https://tonyxin.com/sites/sleep-when-done/) | Close your MacBook while Claude Code works: sessions finish, then it sleeps. The page hosts the script and agent install instructions. |
 

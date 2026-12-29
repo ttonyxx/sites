@@ -47,6 +47,9 @@ Firestore at `users/{uid}` = `{ saved: {problemId: savedAt}, updatedAt }`, and t
 `firestore.rules` let each person read and write only their own document. Config is in
 `firebase-config.js` (public by design); to run without accounts, set it to `null`.
 
+The same rules file also covers [Climb Plan](../training) (`training/{uid}/parts/*`), which shares this
+Firebase project and Google client. A project has one set of rules, so publish the whole file.
+
 To use a new domain, add it to the OAuth client's "Authorized JavaScript origins" and to
 Firebase → Authentication → Settings → Authorized domains.
 

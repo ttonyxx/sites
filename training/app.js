@@ -2,6 +2,8 @@ import * as P from "./plan.js";
 import { initTimer, timerView, startTimer, startRest, pauseTimer, skipStep, addTime, stopTimer, timerRunning, unlockAudio } from "./timer.js";
 import { lineChart, columnChart } from "./charts.js";
 import { GUIDE } from "./guide.js";
+import { stamp } from "./merge.js";
+import { initSync, syncState, push, retry, googleButton, leave } from "./sync.js";
 
 // ----------------------------------------------------------------------- state
 
@@ -24,8 +26,11 @@ function load() {
   catch { try { if (raw) localStorage.setItem(KEY + "_unreadable", raw); } catch { /* blocked */ } return fresh(); }
 }
 function save() {
+  const changed = S.sync?.uid ? stamp(S) : [];
+  liveId = S.active?.id;
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch { toast("Could not save. Your browser's storage is full or blocked."); }
+  push(changed);
 }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const today = () => P.iso();
@@ -180,7 +185,7 @@ function viewSetup() {
     <form id="setup-form" novalidate>${settingsFields(f)}
       <button class="btn big" type="submit">Start the plan</button>
     </form>
-    <p class="quiet">Moving from another phone or computer? <button type="button" class="link" data-act="import">Open a backup</button></p>
+    ${S.sync?.on ? "" : `<p class="quiet">Already using this on another phone or computer? <button type="button" class="link" data-act="sign-in">Sign in with Google</button> or <button type="button" class="link" data-act="import">open a backup</button>.</p>`}
   </div>`;
 }
 
@@ -220,10 +225,13 @@ function viewToday() {
 }
 
 function nudges() {
+  const y = syncState();
+  if (y.is === "error") return `<div class="note"><p>Your log is not syncing. ${esc(y.why)} Everything is still saved on this device.</p><div class="row"><button class="btn small" data-act="sync-retry">Try again</button></div></div>`;
+  if (y.is === "out") return `<div class="note"><p>You are signed out, so this device has stopped syncing.</p><div class="row"><button class="btn small" data-act="sign-in">Sign in</button><button class="btn small ghost" data-act="sign-out">Stay signed out</button></div></div>`;
   const up = S.climbs.filter((c) => c.sent && c.where === "TB2" && gradeN(c.grade) >= S.level + 1).length;
   if (up >= 2 && S.level < 11 && S.levelAsked !== S.level) return `<div class="note"><p>You have sent ${plural(up, "climb")} at V${S.level + 1} or harder. Move the plan's grades up to match?</p><div class="row"><button class="btn small" data-act="level-up">Move up</button><button class="btn small ghost" data-act="level-stay">Not yet</button></div></div>`;
   const ref = S.lastBackup || S.logs.at(-1)?.date;
-  if (S.logs.length >= 4 && ref && P.dayDiff(ref, today()) >= 28) return `<div class="note"><p>Your log lives only on this device. It has been ${P.dayDiff(ref, today())} days since a backup.</p><div class="row"><button class="btn small" data-act="export">Save a backup</button></div></div>`;
+  if (!S.sync?.on && S.logs.length >= 4 && ref && P.dayDiff(ref, today()) >= 28) return `<div class="note"><p>Your log lives only on this device. It has been ${P.dayDiff(ref, today())} days since a backup.</p><div class="row"><button class="btn small" data-act="sign-in">Sign in with Google</button><button class="btn small ghost" data-act="export">Save a backup</button></div></div>`;
   return "";
 }
 
@@ -620,9 +628,37 @@ function settingsSheet(keep) {
     <div class="field"><span class="lab">Look</span>${seg("theme", S.theme, [["auto", "Match device"], ["light", "Light"], ["dark", "Dark"]])}</div>
     <div class="field"><span class="lab">Timer sound and buzz</span>${seg("sound", S.sound, [["true", "On"], ["false", "Off"]])}</div>
     <button class="btn big" type="submit">Done</button></form>
-    <section class="plain"><h2>Your data</h2><p class="hint">Everything stays on this device. Nothing is sent anywhere, so your phone and computer do not share a log. Save a backup to move it or keep it safe.${S.lastBackup ? ` Last backup ${shortDay(S.lastBackup)}.` : ""}</p>
+    ${accountBox()}
+    <section class="plain"><h2>Backup</h2><p class="hint">A file with your whole log, to keep or to move by hand.${S.lastBackup ? ` Last saved ${shortDay(S.lastBackup)}.` : ""}</p>
       <div class="row"><button class="btn ghost" data-act="export">Save a backup</button><button class="btn ghost" data-act="import">Open a backup</button></div>
       <button class="btn ghost wide danger" data-act="again">Restart the plan from week 1</button></section>`, keep === true);
+}
+
+function accountBox() {
+  const y = syncState();
+  if (y.is === "off") return `<section class="plain"><h2>Phone and computer</h2><p class="hint">Sign in to keep one log on all your devices. Until then everything stays on this one.</p><button type="button" class="btn ghost wide" data-act="sign-in">Sign in with Google</button></section>`;
+  return `<section class="plain"><h2>Phone and computer</h2><ul class="lines"><li><span>${esc(y.name || "Signed in")}<small>${esc(y.email)}</small></span><b id="sync-line">${SYNC_WORD[y.is]}</b></li></ul>
+    <div class="row">${y.is === "error" ? '<button type="button" class="btn ghost" data-act="sync-retry">Try again</button>' : ""}${y.is === "out" ? '<button type="button" class="btn ghost" data-act="sign-in">Sign in again</button>' : ""}<button type="button" class="btn ghost" data-act="sign-out">Sign out</button></div></section>`;
+}
+const SYNC_WORD = { ok: "Synced", wait: "Syncing", offline: "Offline, will sync later", error: "Not syncing", out: "Signed out" };
+
+function signInSheet() {
+  sheet(`<h2>One log on every device</h2><p class="lede">Sign in with the same Google account on your phone and computer, and both show the same plan and log.</p><div id="gbtn" class="gbtn" role="status">Loading Google sign-in</div><p class="hint">Your log is stored under your account, and nobody else who signs in can see it. The app keeps working without a connection and catches up later.</p>`);
+  googleButton($("#gbtn"));
+}
+
+// Someone else's log is on this device. Never mix two people's logs.
+function otherAccount(u) {
+  return new Promise((done) => {
+    let yes = false;
+    sheet(`<h2>Switch to ${esc(u.email)}?</h2><p class="lede">This device has the log of ${esc(S.sync.email || "another account")}. Switching shows the other account's log here instead.</p><button class="btn big" id="do-switch">Switch account</button><button class="btn ghost wide" data-act="close">Cancel</button>`);
+    $("#do-switch").onclick = () => {
+      yes = true; stopTimer();
+      try { localStorage.setItem(KEY + "_before_switch", JSON.stringify(S)); } catch { /* full */ }
+      S = { ...fresh(), theme: S.theme, sound: S.sound }; save(); closeSheet(); render();
+    };
+    $("#sheet").addEventListener("close", () => done(yes), { once: true });
+  });
 }
 
 function timerSheet() {
@@ -726,6 +762,8 @@ const ACT = {
   "del-log": (v, el) => { if (!arm(el, "Tap again to delete it")) return; S.logs = S.logs.filter((l) => l.id !== v); S.climbs = S.climbs.filter((c) => c.log !== v); S.tests = S.tests.filter((t) => t.log !== v); for (const [k, d] of Object.entries(S.done)) if (d.log === v) delete S.done[k]; save(); closeSheet(); render(); },
   "level-up": () => { S.level++; save(); render(); toast(`Grades now set from V${S.level}`); }, "level-stay": () => { S.levelAsked = S.level; save(); render(); },
   again: (v, el) => { if (!arm(el, "Tap again to restart from week 1")) return; S.round++; S.done = {}; S.active = null; S.pick = null; S.startDate = today(); stopTimer(); save(); closeSheet(); go("today"); },
+  "sign-in": signInSheet, "sync-retry": () => { retry(); if ($("#settings-form")) settingsSheet(true); },
+  "sign-out": async () => { await leave(); save(); closeSheet(); render(); toast("Signed out. Your log stays on this device."); },
   settings: () => settingsSheet(), timers: timerSheet, close: closeSheet, export: exportData, import: () => $("#file").click(),
   "t-pause": pauseTimer, "t-skip": skipStep, "t-stop": stopTimer, "t-add": () => addTime(30), "t-big": () => { big = true; drawTimer(timerView()); }, "t-small": () => { big = false; drawTimer(timerView()); },
 };
@@ -735,7 +773,7 @@ function bwSheet() { sheet(`<h2>Bodyweight today</h2><form id="bw-form"><div cla
 
 function exportData() {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })); a.download = `climb-plan-${today()}.json`; a.click();
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...S, sync: undefined }, null, 1)], { type: "application/json" })); a.download = `climb-plan-${today()}.json`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000); S.lastBackup = today(); save(); if (tab === "today") render();
 }
 let incoming = null;
@@ -744,8 +782,8 @@ async function importFile(f) {
     const d = JSON.parse(await f.text());
     if (d?.v !== 2 || !Array.isArray(d.logs) || !Array.isArray(d.climbs) || !Array.isArray(d.tests)) throw 0;
     incoming = d;
-    sheet(`<h2>Open this backup?</h2><p class="lede">It has ${plural(d.logs.length, "session")} and ${plural(d.climbs.length, "boulder")}. It replaces what is on this device now${S.logs.length ? `, which has ${plural(S.logs.length, "session")}` : ""}.</p><button class="btn big" id="do-import">Replace with the backup</button><button class="btn ghost wide" data-act="close">Cancel</button>`);
-    $("#do-import").onclick = () => { stopTimer(); S = { ...fresh(), ...incoming }; save(); closeSheet(); render(); toast("Backup opened"); };
+    sheet(`<h2>Open this backup?</h2><p class="lede">It has ${plural(d.logs.length, "session")} and ${plural(d.climbs.length, "boulder")}. It replaces what is ${S.sync?.on ? "on all your signed-in devices" : "on this device"} now${S.logs.length ? `, which has ${plural(S.logs.length, "session")}` : ""}.</p><button class="btn big" id="do-import">Replace with the backup</button><button class="btn ghost wide" data-act="close">Cancel</button>`);
+    $("#do-import").onclick = () => { stopTimer(); S = { ...fresh(), ...incoming, sync: S.sync }; save(); closeSheet(); render(); toast("Backup opened"); };
   } catch { toast("That file is not a backup from this app."); }
 }
 
@@ -798,7 +836,10 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "bw-form") { const v = parseNum($("#f-bwq").value); if (v > 0) { S.bw = into(v); save(); closeSheet(); render(); } }
 });
 addEventListener("popstate", () => { const t = location.hash.slice(1); if (VIEWS[t]) { tab = t; closeSheet(); render(); } });
-addEventListener("storage", (e) => { if (e.key === KEY && !$("#sheet").open) { S = load(); render(); } });
+let stale = false;
+const refresh = () => { if ($("#sheet").open) stale = true; else render(); };
+$("#sheet").addEventListener("close", () => { if (stale) { stale = false; render(); } });
+addEventListener("storage", (e) => { if (e.key === KEY) { S = load(); refresh(); } });
 let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => tab === "progress" && drawCharts(), 150); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 let lastDay = today();
@@ -808,6 +849,22 @@ $$("[data-icon]").forEach((e) => (e.innerHTML = icon(e.dataset.icon, +e.dataset.
 initTimer({
   sound: () => S.sound, onTick: drawTimer,
   onMark: (ex, i) => { if (ex?.habit) { (S.habits[ex.date] ||= {})[ex.habit] = true; save(); render(); } else if (ex?.b && S.active?.id === ex.log) completeSet(ex.b, i, true); },
+});
+let wasBad = false, liveId = S.active?.id;
+initSync({
+  get: () => S, toast, other: otherAccount,
+  // Records from another device have been merged into S.
+  applied: (took, joined) => {
+    if (took.includes("active") && liveId && S.active?.id !== liveId && timerRunning()) stopTimer(); // finished elsewhere
+    save();
+    if (joined) { if ($("#gbtn")) closeSheet(); toast(S.setup ? "Signed in. This device is in sync." : "Signed in. Fill this in to start."); }
+    refresh();
+  },
+  status: () => {
+    const y = syncState(), line = $("#sync-line"); if (line) line.textContent = SYNC_WORD[y.is] || "";
+    const bad = y.is === "error" || y.is === "out"; if (bad !== wasBad) { wasBad = bad; refresh(); }
+    if (y.is === "error" && $("#gbtn")) closeSheet(); // the note on Today says what happened
+  },
 });
 render();
 drawTimer(timerRunning() ? timerView() : null);

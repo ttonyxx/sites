@@ -1,5 +1,6 @@
 rules_version = '2';
 // users/{uid} = { saved: {problemId: savedAtMillis}, lists: {listId: {name, items: {problemId: addedAt}, updated}}, updatedAt }
+// training/{uid}/parts/{part} = { r: {record key: packed record}, at }, the Climb Plan log (training/sync.js).
 // Each signed-in person can read and write only their own document. Shared lists travel inside the
 // share link itself, so nothing here is public.
 service cloud.firestore {
@@ -10,6 +11,14 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['saved', 'lists', 'updatedAt'])
         && (!('saved' in request.resource.data) || (request.resource.data.saved is map && request.resource.data.saved.size() <= 5000))
         && (!('lists' in request.resource.data) || (request.resource.data.lists is map && request.resource.data.lists.size() <= 200));
+    }
+    match /training/{uid}/parts/{part} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && part.matches('^(main|b[0-7])$')
+        && request.resource.data.keys().hasOnly(['r', 'at'])
+        && request.resource.data.r is map
+        && request.resource.data.r.size() <= 5000;
     }
   }
 }

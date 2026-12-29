@@ -2,7 +2,7 @@
 // if the network is slow (gym basements) it falls back to the saved copy after 2.5 seconds.
 const CACHE = "climb-plan-v2";
 const FILES = [
-  "./", "index.html", "style.css", "app.js", "plan.js", "timer.js", "charts.js", "guide.js",
+  "./", "index.html", "style.css", "app.js", "plan.js", "timer.js", "charts.js", "guide.js", "merge.js", "sync.js",
   "manifest.webmanifest", "icon.svg", "icons/apple-touch-icon.png", "icons/icon-192.png", "icons/icon-512.png",
   "vendor/fonts/archivo.woff2",
 ];

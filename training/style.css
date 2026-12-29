@@ -315,6 +315,8 @@ td small { display: block; color: var(--mute); }
 @keyframes up { from { transform: translateY(28px); opacity: .4; } }
 .sheet h2 { font-size: 24px; padding-right: 48px; }
 .sheet form > .btn.big { position: sticky; bottom: 0; box-shadow: 0 0 0 10px var(--card); }
+.gbtn + .hint { margin-top: 20px; }
+.gbtn { min-height: 44px; margin-top: 20px; display: flex; justify-content: center; align-items: center; color: var(--mute); color-scheme: light; }
 .sheet-x { position: absolute; right: 12px; top: 12px; }
 .toast { position: fixed; z-index: 60; left: 50%; bottom: calc(var(--nav) + var(--sb) + 84px); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); display: flex; gap: 18px; align-items: center; padding: 13px 18px; border-radius: 12px; background: var(--ink); color: var(--bg); }
 .toast button { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 32px; }
