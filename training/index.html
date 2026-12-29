@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Climb Plan</title>
+  <meta name="description" content="An 18-week bouldering plan for the Tension Board and rock, with a hang timer and a training log.">
+  <meta name="theme-color" content="#eef1f4">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Climb Plan">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="vendor/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // Set the theme before first paint so the page never flashes.
+    try { var t = (JSON.parse(localStorage.getItem("training_v2")) || {}).theme; } catch (e) {}
+    document.documentElement.dataset.theme = t === "dark" || ((!t || t === "auto") && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+  </script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#today" data-tab-btn="today"><img src="icon.svg" alt="" width="28" height="28"><span>Climb Plan</span></a>
+    <nav class="nav" aria-label="Main">
+      <button type="button" data-tab-btn="today" data-icon="check"><span>Today</span></button>
+      <button type="button" data-tab-btn="plan" data-icon="plan"><span>Plan</span></button>
+      <button type="button" data-tab-btn="progress" data-icon="progress"><span>Progress</span></button>
+      <button type="button" data-tab-btn="guide" data-icon="guide"><span>Guide</span></button>
+    </nav>
+    <div class="tools">
+      <button type="button" class="iconbtn" data-act="timers" data-icon="timer" aria-label="Timer"></button>
+      <button type="button" class="iconbtn" data-act="settings" data-icon="gear" aria-label="Settings"></button>
+    </div>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+  <noscript><p style="padding:24px">This app needs JavaScript.</p></noscript>
+
+  <section id="dock" class="dock" aria-label="Timer" hidden>
+    <button type="button" class="dock-main" data-act="t-big" aria-label="Open the timer full screen">
+      <b id="dk-time"></b><span><strong id="dk-label"></strong><small id="dk-sub"></small></span>
+    </button>
+    <button type="button" class="iconbtn txt" id="dk-add" data-act="t-add">+30 s</button>
+    <button type="button" class="iconbtn" id="dk-pause" data-act="t-pause"></button>
+    <button type="button" class="iconbtn" data-act="t-stop" data-icon="x" aria-label="Stop the timer"></button>
+  </section>
+
+  <section id="big" class="full" aria-label="Timer, full screen" hidden>
+    <button type="button" class="iconbtn" id="bg-min" data-act="t-small" data-icon="down" data-size="28" aria-label="Make the timer small"></button>
+    <div class="big-mid"><p id="bg-label"></p><b id="bg-time"></b><p id="bg-sub"></p><p id="bg-next"></p></div>
+    <div class="big-bar"><i></i></div>
+    <div class="big-ctl">
+      <button type="button" class="btn" id="bg-stop" data-act="t-stop">Stop</button>
+      <button type="button" class="round" id="bg-pause" data-act="t-pause"></button>
+      <button type="button" class="btn" id="bg-skip" data-act="t-skip">Skip</button>
+    </div>
+  </section>
+
+  <dialog id="sheet" class="sheet" tabindex="-1" aria-label="Details">
+    <button type="button" class="iconbtn sheet-x" data-act="close" data-icon="x" aria-label="Close"></button>
+    <div id="sheet-body"></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <input type="file" id="file" accept="application/json,.json" hidden>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
