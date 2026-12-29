@@ -35,7 +35,7 @@ const today = () => P.iso();
 const $ = (q, r = document) => r.querySelector(q);
 const $$ = (q, r = document) => [...r.querySelectorAll(q)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const num = (n, d = 1) => (+n.toFixed(d)).toLocaleString("en-US").replace("-", "−");
+const num = (n, d = 1) => (Number.isFinite(n) ? (+n.toFixed(d)).toLocaleString("en-US").replace("-", "−") : "–");
 const out = (lb) => (S.unit === "kg" ? lb * P.KG : lb);
 const into = (v) => (S.unit === "kg" ? v / P.KG : v);
 const wt = (lb, signed) => (Number.isFinite(lb) ? `${signed && out(lb) > 0.04 ? "+" : ""}${num(out(lb))}` : "–");
@@ -640,15 +640,18 @@ const QUICK = [
 // ---------------------------------------------------------------------- render
 
 const VIEWS = { today: viewToday, plan: viewPlan, progress: viewProgress, guide: () => GUIDE };
+// One bad record must never lock you out of your log.
+const BROKEN = `<header class="hero"><h1>This screen did not open</h1><p class="lede">Something saved on this device could not be shown. Your log is still here. Save a backup first, then try opening an older one in Settings.</p></header><button class="btn big" data-act="export">Save a backup</button><button class="btn ghost wide" data-act="settings">Open settings</button>`;
 function render() {
   const v = $("#view"), keep = document.activeElement?.id, inView = v.contains(document.activeElement);
-  v.innerHTML = VIEWS[tab](); v.dataset.tab = tab;
+  try { v.innerHTML = VIEWS[tab](); } catch (e) { console.error(e); v.innerHTML = BROKEN; }
+  v.dataset.tab = tab;
   if (inView && keep) document.getElementById(keep)?.focus({ preventScroll: true });
   $$("[data-tab-btn]").forEach((b) => (b.dataset.tabBtn === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   const dark = S.theme === "dark" || (S.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   $('meta[name="theme-color"]').content = dark ? "#0c1117" : "#eef1f4";
-  if (tab === "progress" && S.setup) drawCharts();
+  if (tab === "progress" && S.setup) try { drawCharts(); } catch (e) { console.error(e); }
 }
 function go(t) {
   const moved = t !== tab;
@@ -678,7 +681,7 @@ function drawTimer(v) {
 const readSettings = () => {
   const bw = parseFloat(String($("#f-bw").value).replace(",", "."));
   // Only when it was really changed, so switching lb and kg back and forth never drifts.
-  if (!S.bw || $("#f-bw").value !== num(out(S.bw))) S.bw = bw > 0 ? into(bw) : null;
+  if (!S.bw || $("#f-bw").value !== num(out(S.bw))) S.bw = bw > 0 ? into(bw) : S.setup ? S.bw : null; // clearing the box later keeps the last weight
   S.level = +$("#f-level").value; S.startDate = $("#f-start").value || today();
 };
 const reform = () => { readSettings(); save(); if ($("#settings-form")) settingsSheet(true); else render(); };
@@ -788,6 +791,7 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "finish-form") saveFinish();
   if (e.target.id === "test-form") {
     if (!["l", "r", "w"].some((k) => Number.isFinite(late[k]))) return toast("Enter a weight first. 0 means bodyweight.");
+    if (!S.bw) return bwSheet();
     S.tests.push({ id: uid(), log: null, date: $("#lt-date").value || today(), at: Date.now(), bw: S.bw, ...late });
     strengthKey = `test-${late.key}`; save(); closeSheet(); render(); toast("Saved");
   }
